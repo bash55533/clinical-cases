@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#1f5fa8">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Clinical Case Log</title>
+<style>
+  :root {
+    --primary: #1f5fa8; --danger: #c0392b; --bg: #f4f6fa; --card: #fff;
+    --text: #1d2433; --muted: #6b7385; --border: #dde2ec;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Tahoma, Arial, sans-serif; background: var(--bg); color: var(--text); }
+  header {
+    background: var(--primary); color: #fff; padding: 14px 18px;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+  }
+  header h1 { margin: 0; font-size: 1.2rem; }
+  .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .container { max-width: 1000px; margin: 20px auto; padding: 0 16px; }
+  .toolbar { margin-bottom: 16px; }
+  .toolbar input[type="search"] {
+    width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 1rem;
+  }
+  button {
+    background: var(--primary); color: #fff; border: none; border-radius: 8px;
+    padding: 10px 14px; cursor: pointer; font-size: 0.93rem;
+  }
+  button.secondary { background: #e8edf5; color: var(--text); }
+  button.danger { background: var(--danger); }
+  button:hover { opacity: 0.9; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px; cursor: pointer;
+  }
+  .card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+  .card h3 { margin: 0 0 6px; font-size: 1.02rem; }
+  .meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 8px; }
+  .tag {
+    display: inline-block; background: #e3eefb; color: var(--primary);
+    border-radius: 999px; padding: 2px 10px; font-size: 0.78rem; margin: 2px;
+  }
+  .empty { text-align: center; color: var(--muted); padding: 40px; grid-column: 1 / -1; }
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,.4);
+    display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    background: #fff; border-radius: 14px; width: 100%; max-width: 680px;
+    max-height: 90vh; overflow-y: auto; padding: 22px;
+  }
+  .modal h2 { margin-top: 0; }
+  .hint { color: var(--muted); font-size: 0.85rem; line-height: 1.6; margin: 8px 0; }
+  label { display: block; font-weight: 600; margin: 12px 0 4px; font-size: 0.92rem; }
+  input[type="text"], input[type="number"], textarea, select {
+    width: 100%; padding: 9px; border: 1px solid var(--border);
+    border-radius: 8px; font-size: 0.95rem; font-family: inherit;
+  }
+  textarea { min-height: 80px; resize: vertical; }
+  .paste-area { min-height: 260px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; flex-wrap: wrap; }
+  .detail-section { margin-top: 14px; }
+  .detail-section h4 { margin: 0 0 4px; color: var(--primary); border-bottom: 2px solid #e3eefb; padding-bottom: 3px; }
+  .detail-section p { margin: 4px 0; white-space: pre-wrap; line-height: 1.6; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📋 سجل الحالات السريرية</h1>
+  <div class="header-actions">
+    <button onclick="openPaste()">📥 لصق وتحليل حالة</button>
+    <button class="secondary" onclick="openForm()">+ يدوياً</button>
+    <button class="secondary" onclick="exportData()">تصدير</button>
+    <button class="secondary" onclick="document.getElementById('importFile').click()">استيراد</button>
+    <input type="file" id="importFile" accept="application/json" hidden onchange="importData(event)">
+  </div>
+</header>
+
+<div class="container">
+  <div class="toolbar">
+    <input type="search" id="search" placeholder="ابحث بالتشخيص أو الشكوى أو الوسم..." oninput="render()">
+  </div>
+  <div id="list" class="cards"></div>
+</div>
+
+<!-- Paste Modal -->
+<div class="modal-bg" id="pasteModal">
+  <div class="modal">
+    <h2>لصق حالة كاملة</h2>
+    <p class="hint">
+      الصق الحالة كاملة. يفصلها التطبيق تلقائياً إذا كانت العناوين بهذا الشكل:<br>
+      <b>الشكوى:</b> / <b>Chief complaint:</b> &nbsp;|&nbsp;
+      <b>التاريخ المرضي:</b> / <b>History:</b> &nbsp;|&nbsp;
+      <b>الفحص:</b> / <b>Exam:</b> &nbsp;|&nbsp;
+      <b>الفحوصات:</b> / <b>Investigations:</b> &nbsp;|&nbsp;
+      <b>التشخيص:</b> / <b>Diagnosis:</b> &nbsp;|&nbsp;
+      <b>التفريقي:</b> / <b>Differential:</b> &nbsp;|&nbsp;
+      <b>الخطة:</b> / <b>Management:</b> &nbsp;|&nbsp;
+      <b>الدروس:</b> / <b>Pearls:</b>
+    </p>
+    <textarea id="pasteText" class="paste-area" placeholder="الصق الحالة هنا..."></textarea>
+    <div class="actions">
+      <button type="button" class="secondary" onclick="closePaste()">إلغاء</button>
+      <button type="button" onclick="analyzePaste()">تحليل ومراجعة</button>
+    </div>
+  </div>
+</div>
+
+<!-- Form Modal -->
+<div class="modal-bg" id="formModal">
+  <div class="modal">
+    <h2 id="formTitle">حالة جديدة</h2>
+    <form id="caseForm" onsubmit="saveCase(event)">
+      <input type="hidden" id="caseId">
+
+      <div class="row">
+        <div>
+          <label>رمز الحالة | Case code *</label>
+          <input type="text" id="code" required placeholder="Case-01">
+        </div>
+        <div>
+          <label>التخصص | Specialty</label>
+          <select id="specialty">
+            <option>Internal Medicine</option>
+            <option>Surgery</option>
+            <option>Pediatrics</option>
+            <option>Obstetrics & Gynecology</option>
+            <option>Emergency</option>
+            <option>Pathology</option>
+            <option>Pharmacology</option>
+            <option>Other</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>العمر | Age</label>
+          <input type="number" id="age" min="0" max="130">
+        </div>
+        <div>
+          <label>الجنس | Sex</label>
+          <select id="sex">
+            <option value="">—</option>
+            <option>Male</option>
+            <option>Female</option>
+            <option>Other</option>
+          </select>
+        </div>
+      </div>
+
+      <label>الشكوى الرئيسية | Chief complaint</label>
+      <input type="text" id="complaint">
+
+      <label>التاريخ المرضي | History</label>
+      <textarea id="history"></textarea>
+
+      <label>الفحص السريري | Examination</label>
+      <textarea id="exam"></textarea>
+
+      <label>الفحوصات والتصوير | Investigations</label>
+      <textarea id="investigations"></textarea>
+
+      <label>التشخيص | Diagnosis</label>
+      <input type="text" id="diagnosis">
+
+      <label>التشخيص التفريقي | Differential</label>
+      <textarea id="differential"></textarea>
+
+      <label>الخطة والعلاج | Management</label>
+      <textarea id="management"></textarea>
+
+      <label>الدروس المستفادة | Learning points</label>
+      <textarea id="pearls"></textarea>
+
+      <label>الوسوم | Tags (مفصولة بفاصلة)</label>
+      <input type="text" id="tags" placeholder="acidosis, ICU, renal">
+
+      <div class="actions">
+        <button type="button" class="secondary" onclick="closeForm()">إلغاء</button>
+        <button type="submit">حفظ</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- View Modal -->
+<div class="modal-bg" id="viewModal">
+  <div class="modal" id="viewContent"></div>
+</div>
+
+<script>
+  const STORAGE_KEY = "clinical_cases_v1";
+  let cases = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+
+  const FIELDS = ["code","specialty","age","sex","complaint","history","exam",
+                  "investigations","diagnosis","differential","management","pearls"];
+
+  // Section keys and the labels that identify them (Arabic and English)
+  const SECTION_ALIASES = {
+    complaint:      ["chief complaint","complaint","cc","الشكوى","الشكوى الرئيسية"],
+    history:        ["history","hpi","history of presenting illness","التاريخ المرضي","التاريخ"],
+    exam:           ["examination","exam","physical examination","signs","الفحص","الفحص السريري"],
+    investigations: ["investigations","investigation","labs","lab","imaging","الفحوصات","التحاليل","الاشعة","الأشعة"],
+    diagnosis:      ["diagnosis","dx","impression","التشخيص","التشخيص النهائي"],
+    differential:   ["differential","differential diagnosis","ddx","التفريقي","التشخيص التفريقي"],
+    management:     ["management","plan","treatment","tx","الخطة","العلاج","الخطة والعلاج"],
+    pearls:         ["learning points","pearls","take home","key points","الدروس","الدروس المستفادة"]
+  };
+
+  function persist() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cases));
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? "").replace(/[&<>"']/g, c => ({
+      "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+    }[c]));
+  }
+
+  // ---------- Parsing pasted text ----------
+
+  function findSectionKey(label) {
+    const l = label.trim().toLowerCase();
+    for (const [key, aliases] of Object.entries(SECTION_ALIASES)) {
+      if (aliases.includes(l)) return key;
+    }
+    return null;
+  }
+
+  function parseCase(text) {
+    const buckets = {};
+    const push = (k, s) => { (buckets[k] ||= []).push(s); };
+    let current = "history";
+
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.replace(/[*#_`>]+/g, "").trim();
+      if (!line) continue;
+
+      const m = line.match(/^([^:：]{2,60})[:：]\s*(.*)$/);
+      const key = m ? findSectionKey(m[1]) : null;
+
+      if (key) {
+        current = key;
+        if (m[2]) push(key, m[2]);
+      } else {
+        push(current, line);
+      }
+    }
+
+    const out = {};
+    for (const key of Object.keys(SECTION_ALIASES)) {
+      out[key] = (buckets[key] || []).join("\n").trim();
+    }
+
+    // Age
+    const ageM = text.match(/(\d{1,3})\s*(?:y\/o|yo|yrs?|years?|y|سنة|سنوات|عام)(?![a-zA-Z\u0600-\u06FF])/i);
+    out.age = ageM ? ageM[1] : "";
+
+    // Sex (check female first so "female" is not read as "male")
+    if (/\b(female|woman)\b|أنثى|انثى/i.test(text)) out.sex = "Female";
+    else if (/\b(male|man)\b|ذكر/i.test(text)) out.sex = "Male";
+    else out.sex = "";
+
+    // Defaults
+    out.specialty = "Internal Medicine";
+    out.code = "";
+    out.tags = [];
+    return out;
+  }
+
+  function analyzePaste() {
+    const text = document.getElementById("pasteText").value;
+    if (!text.trim()) { alert("الصق نص الحالة أولاً"); return; }
+    const parsed = parseCase(text);
+    closePaste();
+    openForm(null, parsed);
+  }
+
+  function openPaste() {
+    document.getElementById("pasteText").value = "";
+    document.getElementById("pasteModal").classList.add("open");
+  }
+
+  function closePaste() {
+    document.getElementById("pasteModal").classList.remove("open");
+  }
+
+  // ---------- List ----------
+
+  function render() {
+    const q = document.getElementById("search").value.trim().toLowerCase();
+    const list = document.getElementById("list");
+    const filtered = cases
+      .filter(c => {
+        if (!q) return true;
+        const hay = [c.code, c.diagnosis, c.complaint, c.specialty,
+                     (c.tags || []).join(" ")].join(" ").toLowerCase();
+        return hay.includes(q);
+      })
+      .sort((a, b) => b.updated.localeCompare(a.updated));
+
+    if (!filtered.length) {
+      list.innerHTML = `<div class="empty">لا توجد حالات. الصق حالة جديدة للبدء.</div>`;
+      return;
+    }
+
+    list.innerHTML = filtered.map(c => `
+      <div class="card" onclick="viewCase('${c.id}')">
+        <h3>${escapeHtml(c.code)} — ${escapeHtml(c.diagnosis || "No diagnosis yet")}</h3>
+        <div class="meta">${escapeHtml(c.specialty)} · ${c.age ? c.age + "y" : ""} ${escapeHtml(c.sex || "")}</div>
+        <div style="font-size:.92rem;margin-bottom:8px">${escapeHtml(c.complaint || "")}</div>
+        ${(c.tags || []).map(t => `<span class="tag">${escapeHtml(t)}</span>`).join("")}
+      </div>
+    `).join("");
+  }
+
+  // ---------- Form ----------
+
+  function openForm(id = null, prefill = null) {
+    const form = document.getElementById("caseForm");
+    form.reset();
+    document.getElementById("caseId").value = "";
+    document.getElementById("formTitle").textContent = "حالة جديدة | New case";
+
+    if (id) {
+      const c = cases.find(x => x.id === id);
+      if (!c) return;
+      document.getElementById("formTitle").textContent = "تعديل الحالة | Edit case";
+      document.getElementById("caseId").value = c.id;
+      FIELDS.forEach(f => {
+        const el = document.getElementById(f);
+        if (el) el.value = c[f] ?? "";
+      });
+      document.getElementById("tags").value = (c.tags || []).join(", ");
+    } else if (prefill) {
+      document.getElementById("formTitle").textContent = "مراجعة الحالة قبل الحفظ | Review before saving";
+      FIELDS.forEach(f => {
+        const el = document.getElementById(f);
+        if (el && prefill[f]) el.value = prefill[f];
+      });
+      document.getElementById("tags").value = (prefill.tags || []).join(", ");
+      const codeEl = document.getElementById("code");
+      if (!codeEl.value) {
+        codeEl.value = "Case-" + String(cases.length + 1).padStart(2, "0");
+      }
+    }
+    document.getElementById("formModal").classList.add("open");
+  }
+
+  function closeForm() {
+    document.getElementById("formModal").classList.remove("open");
+  }
+
+  function saveCase(e) {
+    e.preventDefault();
+    const id = document.getElementById("caseId").value;
+    const data = {};
+    FIELDS.forEach(f => data[f] = document.getElementById(f).value.trim());
+    data.tags = document.getElementById("tags").value
+      .split(",").map(t => t.trim()).filter(Boolean);
+    data.updated = new Date().toISOString();
+
+    if (id) {
+      const idx = cases.findIndex(x => x.id === id);
+      cases[idx] = { ...cases[idx], ...data };
+    } else {
+      data.id = crypto.randomUUID();
+      data.created = data.updated;
+      cases.push(data);
+    }
+    persist();
+    closeForm();
+    render();
+  }
+
+  // ---------- View ----------
+
+  function viewCase(id) {
+    const c = cases.find(x => x.id === id);
+    if (!c) return;
+    const section = (title, text) => text
+      ? `<div class="detail-section"><h4>${title}</h4><p>${escapeHtml(text)}</p></div>` : "";
+
+    document.getElementById("viewContent").innerHTML = `
+      <h2>${escapeHtml(c.code)} — ${escapeHtml(c.diagnosis || "")}</h2>
+      <div class="meta">${escapeHtml(c.specialty)} · ${c.age ? c.age + "y" : ""} ${escapeHtml(c.sex || "")}
+        · آخر تعديل: ${new Date(c.updated).toLocaleString()}</div>
+      ${(c.tags || []).map(t => `<span class="tag">${escapeHtml(t)}</span>`).join("")}
+      ${section("Chief complaint", c.complaint)}
+      ${section("History", c.history)}
+      ${section("Examination", c.exam)}
+      ${section("Investigations", c.investigations)}
+      ${section("Differential diagnosis", c.differential)}
+      ${section("Management", c.management)}
+      ${section("High-yield learning points", c.pearls)}
+      <div class="actions">
+        <button class="danger" onclick="deleteCase('${c.id}')">حذف</button>
+        <button class="secondary" onclick="closeView()">إغلاق</button>
+        <button onclick="closeView(); openForm('${c.id}')">تعديل</button>
+      </div>
+    `;
+    document.getElementById("viewModal").classList.add("open");
+  }
+
+  function closeView() {
+    document.getElementById("viewModal").classList.remove("open");
+  }
+
+  function deleteCase(id) {
+    if (!confirm("حذف هذه الحالة نهائياً؟")) return;
+    cases = cases.filter(x => x.id !== id);
+    persist();
+    closeView();
+    render();
+  }
+
+  // ---------- Backup ----------
+
+  function exportData() {
+    const blob = new Blob([JSON.stringify(cases, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `clinical-cases-${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+  }
+
+  function importData(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const incoming = JSON.parse(reader.result);
+        if (!Array.isArray(incoming)) throw new Error("Invalid format");
+        const existingIds = new Set(cases.map(c => c.id));
+        incoming.forEach(c => { if (!existingIds.has(c.id)) cases.push(c); });
+        persist();
+        render();
+        alert("تم الاستيراد بنجاح");
+      } catch (err) {
+        alert("ملف غير صالح");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }
+
+  // ---------- Init ----------
+
+  ["formModal","viewModal","pasteModal"].forEach(id => {
+    document.getElementById(id).addEventListener("click", e => {
+      if (e.target.id === id) e.target.classList.remove("open");
+    });
+  });
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js");
+  }
+
+  render();
+</script>
+</body>
+</html>
